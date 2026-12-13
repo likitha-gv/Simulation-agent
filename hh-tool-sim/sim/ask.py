@@ -1,4 +1,5 @@
-"""Chat loop (stage 3): the LLM can call one tool, run_hh_simulation.
+"""Chat loop (stage 3): an agent with one tool, run_hh_simulation, which it may call several
+times per request (up to the step limit).
 
 Each cell and protocol value comes from the user, else the named paper (papers/*.json),
 else the HH 1952 squid-axon defaults in schema.py.
@@ -7,17 +8,21 @@ Usage (from hh-tool-sim/, Ollama running):  python -m sim.ask
 """
 
 import json
-import subprocess
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+import matplotlib
+matplotlib.use("Agg")  # the tool runs in a worker thread; the macOS GUI backend needs the main thread
 import matplotlib.pyplot as plt
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain.agents import create_agent
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
-from pydantic import ValidationError
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphRecursionError
 
 from sim.analysis import present, summarise
 from sim.hh import simulate
@@ -87,8 +92,6 @@ def run_hh_simulation(
         gmax_L: Leak conductance.
     """
 
-    #print("HH tool has been called")
-    
     # Locals() here is the arguments passed (either cell conventions or experiment conventions). None = the user didn't say.
     raw = {k: v for k, v in locals().items() if v is not None and k not in ("mode", "paper")}
     given, converted, errors = {}, {}, []
@@ -144,6 +147,10 @@ def run_hh_simulation(
     except (ValueError, RuntimeError) as e:  # ValidationError is a ValueError
         return f"Error: {e}"
 
+    # TODO: move plotting out of the tool when run IDs / the run log are built (the sweep tool would
+    # otherwise save a PNG per call): a core function with no file output, a recorder that names the
+    # plot by run ID and logs it, and a thin @tool wrapper. Until then the filename has a 1 s
+    # resolution, so two calls in the same second overwrite each other's plot.
     # Plot for the user, not the model: the path is printed, not added to the tool result.
     # Outside the try so a plotting error isn't reported to the model as a simulation error.
     PLOT_DIR.mkdir(exist_ok=True)
@@ -151,9 +158,7 @@ def run_hh_simulation(
     fig = plot(trace, cell, title=f"{mode}  {given}")  # title records the values the user set
     fig.savefig(path, dpi=150)
     plt.close(fig)  # free the figure; otherwise they pile up over a session
-    # `open` is macOS only (opens in Preview without blocking). Linux: xdg-open; Windows: os.startfile.
-    subprocess.run(["open", path])
-    print(f"Plot saved: {path}")
+    print(f"Plot saved: {path.resolve().as_uri()}")  # file:// link: clickable in more terminals than a bare path
 
     all_fields = [*HHCell.model_fields, *(f for f in Protocol.model_fields if f != "kind")]
     return json.dumps({
@@ -170,46 +175,18 @@ def run_hh_simulation(
     }, indent=2)
 
 
-TOOLS = {run_hh_simulation.name: run_hh_simulation}
-
-# Inner loop, currently does one round only, invoke -> run tools -> invoke and stop. Plain text model reply returns to main.
-def handle(text: str, llm, messages: list) -> None:
-    """One user message: the model answers in text, or calls the tool and then explains the result.
-
-    `messages` is the whole conversation so far; this appends to it, follow-ups
-    ("can you convert it") see the earlier turns.
-    """
-    messages.append(HumanMessage(text))
-    ai = llm.invoke(messages) # AI message, either calls tool / if not returns to user
-    messages.append(ai)
-    if not ai.tool_calls:  # no simulation: a question, a unit query, a paper request
-        print("[no tool call: model answered directly]")
-        print(ai.content)
-        return
-
-    for call in ai.tool_calls:  # call = {"name", "args", "id"}
-        print(f"\nTool call: {call['name']}({call['args']})")
-        try:
-            result = TOOLS[call["name"]].invoke(call["args"])
-        except ValidationError as e:  # bad types or mode, caught before the tool ran
-            result = f"Error: invalid tool arguments: {e}"
-        print(result)  # the facts, printed by Python
-        messages.append(ToolMessage(result, tool_call_id=call["id"]))
-
-    final = llm.invoke(messages)  # the model's interpretation
-    messages.append(final)
-    print("\n" + final.content)
-
-
-# Outer loop, allows for turns with user, messages carries history between runs
+# Chat loop: one turn per user message; create_agent runs the model/tool loop inside each turn.
 def main():
     # num_ctx: Ollama picks its default context window from available memory (4096 tokens on
-    # this 16 GB machine according to ollama). Each simulation turn is ~700 tokens (the tool result alone is ~500),
-    # so 4096 fits only ~4 simulations. 
-    llm = ChatOllama(model=LLM_MODEL, reasoning=False, temperature=0, num_ctx=4096).bind_tools(
-        [run_hh_simulation]
+    # this 16 GB machine according to ollama); set to 8192 here. Each simulation round is ~700 tokens
+    # (the tool result alone is ~500), so 8192 fits ~10 simulations. One turn can hold up to 6 rounds
+    # (recursion_limit below). When the context overflows, Ollama silently drops the oldest messages,
+    # including the system prompt.
+    llm = ChatOllama(model=LLM_MODEL, reasoning=False, temperature=0, num_ctx=8192)
+    agent = create_agent(
+        llm, tools=[run_hh_simulation], system_prompt=SYSTEM_PROMPT, checkpointer=InMemorySaver()
     )
-    messages = [SystemMessage(SYSTEM_PROMPT)]  # one conversation for the whole session
+    thread_id = str(uuid.uuid4())  # one conversation per thread; the checkpointer holds its history
     while True:
         try:
             text = input("\nRequest, quit, or reset: ").strip()
@@ -219,11 +196,20 @@ def main():
         if text.lower() in ("quit", "exit"):
             break
         if text.lower() == "reset": # use to switch to an unrelated simulation / when exceeding context window and model starts ignoring system prompt
-            del messages[1:] # keep system prompt only
+            thread_id = str(uuid.uuid4())
             print("Conversation reset.")
-            continue 
+            continue
         if text:
-            handle(text, llm, messages)
+            # recursion_limit counts graph steps (model call or tool run = 1 each): 13 = at most 6 tool rounds.
+            config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 13}
+            try:
+                for update in agent.stream({"messages": [HumanMessage(text)]}, config, stream_mode="updates"):
+                    for step in update.values():  # {"model" | "tools": {"messages": [...]}}
+                        for message in step["messages"]:
+                            message.pretty_print()
+            except GraphRecursionError:
+                thread_id = str(uuid.uuid4())  # the old thread ends on an unanswered tool call
+                print("Stopped: step limit reached. Conversation reset.")
 
 
 if __name__ == "__main__":
