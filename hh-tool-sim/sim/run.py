@@ -1,6 +1,6 @@
 """STAGE 1 ONLY (OBSOLETE): command-line runner for a hand-written paper JSON, no LLM.
 
-Built to test the simulator on its own. The project is now built around sim/ask.py (the
+Built to test the simulator on its own. The project is now built around agent/chat.py and tools/hh_simulation.py (the
 LLM tool), which does not use this file. Kept only as the stage 1 command-line runner (see the README);
 it has no tests. Don't extend it.
 
@@ -35,7 +35,7 @@ def check_finite(trace: hh.Trace):
 
 
 def simulate_and_summarise(model_type: str, cell, protocol) -> tuple[dict, hh.Trace]:
-    """Shared by the JSON-file CLI and the LLM path (sim/ask.py)."""
+    """Shared by the JSON-file CLI and the LLM path (tools/hh_simulation.py)."""
     trace = SIMULATORS[model_type](cell, protocol)
     check_finite(trace)
     return summarise(trace, protocol), trace
