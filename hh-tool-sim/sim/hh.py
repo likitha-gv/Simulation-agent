@@ -5,12 +5,17 @@ It does not know which protocol it was given: it only calls
 protocol.I_inj(t, V) and protocol.switch_times().
 """
 
+import threading
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.integrate import odeint
 
 from sim.schema import HHCell, Protocol
+
+# odeint wraps Fortran code with global state, so two calls at once corrupt each other
+# (SystemError / segfault). The agent can run several tool calls in parallel threads.
+_ODEINT_LOCK = threading.Lock()
 
 
 # Rate functions (1/ms), copied exactly from the OpenWorm Hodgkin-Huxley tutorial
@@ -128,7 +133,8 @@ def simulate(cell: HHCell, protocol: Protocol, V0: float = -65.0,
     # One call, as in the tutorial. tcrit stops the solver at each jump in the current;
     # the voltage clamp returns no switch times (see VoltageClamp.switch_times).
     tcrit = protocol.switch_times() or None
-    X, info = odeint(derivatives, y0, t, tcrit=tcrit, full_output=True)
+    with _ODEINT_LOCK:
+        X, info = odeint(derivatives, y0, t, tcrit=tcrit, full_output=True)
     if info["message"] != "Integration successful.":
         # odeint itself only warns and fills the rest of the trace with zeros.
         raise RuntimeError(f"odeint failed: {info['message']}")

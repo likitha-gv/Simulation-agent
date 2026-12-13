@@ -4,18 +4,22 @@ times per request (up to the step limit).
 Usage (from hh-tool-sim/, Ollama running):  python -m agent.chat
 """
 
+import os
 import uuid
 
 from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage
-from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 
 from tools.hh_simulation import run_hh_simulation
 
 
-LLM_MODEL = "qwen3:4b-instruct"  # non-thinking; see root CLAUDE.md
+# Set by environment variables (the hosted model is chosen by `source .env`); defaults are local Ollama.
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1")
+LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")  # non-thinking; see root CLAUDE.md
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")  # secret: never print or log
 
 SYSTEM_PROMPT = """You help a researcher run Hodgkin-Huxley simulations. When they ask for one, call run_hh_simulation.
 After a simulation, report its observations as they are. Do not explain causes or add conclusions.
@@ -24,12 +28,14 @@ If asked why something happens, say you can run simulations but cannot explain c
 
 # Chat loop: one turn per user message; create_agent runs the model/tool loop inside each turn.
 def main():
-    # num_ctx: Ollama default context window from available memory (4096 tokens on 16 GB machine)
-    # manually set to 8192 here. Each sim round is ~700 tokens
+    print(f"Model: {LLM_MODEL} at {LLM_BASE_URL}")
+    # Context window: ChatOpenAI cannot set num_ctx (Ollama's /v1 endpoint ignores it), so for local
+    # Ollama it is set on the server: OLLAMA_CONTEXT_LENGTH=8192 (default 4096 tokens on a 16 GB machine).
+    # Each sim round is ~700 tokens
     # (the tool result alone is ~500), so 8192 fits ~10 simulations. 
     # One turn allowed to hold up to 6 rounds (recursion_limit below). 
     # Ctx overflow silently drops the oldest messages,including the system prompt.
-    llm = ChatOllama(model=LLM_MODEL, reasoning=False, temperature=0, num_ctx=8192)
+    llm = ChatOpenAI(base_url=LLM_BASE_URL, model=LLM_MODEL, api_key=LLM_API_KEY, temperature=0)
     agent = create_agent(
         llm, tools=[run_hh_simulation], system_prompt=SYSTEM_PROMPT, checkpointer=InMemorySaver()
     )

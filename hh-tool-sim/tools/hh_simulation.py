@@ -135,12 +135,13 @@ def run_hh_simulation(
 
     # TODO: move plotting out of the tool when run IDs / the run log are built (the sweep tool would
     # otherwise save a PNG per call): a core function with no file output, a recorder that names the
-    # plot by run ID and logs it, and a thin @tool wrapper. Until then the filename has a 1 s
-    # resolution, so two calls in the same second overwrite each other's plot.
+    # plot by run ID and logs it, and a thin @tool wrapper. Until then the filename has microsecond
+    # resolution; a collision needs two runs to reach this line in the same microsecond, which is very
+    # unlikely (the odeint lock in sim/hh.py does not guarantee a gap), and run IDs will replace it later.
     # Plot for the user, not the model: the path is printed, not added to the tool result.
     # Outside the try so a plotting error isn't reported to the model as a simulation error.
     PLOT_DIR.mkdir(exist_ok=True)
-    path = PLOT_DIR / f"{datetime.now():%Y-%m-%d_%H%M%S}_{mode}.png"
+    path = PLOT_DIR / f"{datetime.now():%Y-%m-%d_%H%M%S_%f}_{mode}.png"
     fig = plot(trace, cell, title=f"{mode}  {given}")  # title records the values the user set
     fig.savefig(path, dpi=150)
     plt.close(fig)  # free the figure; otherwise they pile up over a session
