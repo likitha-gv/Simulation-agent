@@ -58,6 +58,11 @@ def run_hh_simulation(
     each one: call the tool with what the user gave, and never ask for the rest. Infer mode
     from the request: a current to inject means iclamp; a voltage to hold or step to means vclamp.
 
+    Relative changes ("halve", "double", "reduce by 30%") are the one case where you ask.
+    Never use one you remember or assume. If the user gave the value to change from (e.g. "halve
+    36 mS/cm^2"), pass the resulting value with its unit. Otherwise do not call the tool and ask
+    the user. 
+
     Pass only values the user stated, each as a string with the number and unit exactly as
     written (e.g. "2 s")
 

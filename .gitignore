@@ -34,6 +34,7 @@ tests/results.jsonl
 # HH tool
 hh_py_v.dat
 hh-tool-sim/outputs/
+hh-tool-sim/COMMANDS.md
 
 # temp
 PLAN.md

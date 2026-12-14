@@ -29,13 +29,20 @@ If asked why something happens, say you can run simulations but cannot explain c
 # Chat loop: one turn per user message; create_agent runs the model/tool loop inside each turn.
 def main():
     print(f"Model: {LLM_MODEL} at {LLM_BASE_URL}")
+    #Regarding OLLAMA:
     # Context window: ChatOpenAI cannot set num_ctx (Ollama's /v1 endpoint ignores it), so for local
-    # Ollama it is set on the server: OLLAMA_CONTEXT_LENGTH=8192 (default 4096 tokens on a 16 GB machine).
-    # Each sim round is ~700 tokens
-    # (the tool result alone is ~500), so 8192 fits ~10 simulations. 
+    # Ollama it is set on the server: OLLAMA_CONTEXT_LENGTH=8192 (default 4096 on 16 GB).
+    #  ~700 tokens/sim round, ~500/tool result, so 8192 fits ~10 simulations. 
     # One turn allowed to hold up to 6 rounds (recursion_limit below). 
     # Ctx overflow silently drops the oldest messages,including the system prompt.
-    llm = ChatOpenAI(base_url=LLM_BASE_URL, model=LLM_MODEL, api_key=LLM_API_KEY, temperature=0)
+   
+    # Regarding hosted model - DeepSeek
+    # Thinking off: start at the cheapest setting and move up only when evals show a failure (see CHANGELOG).
+    # DeepSeek-specific; check that output tokens per call stay small, to confirm the host applied it.
+    llm = ChatOpenAI(
+        base_url=LLM_BASE_URL, model=LLM_MODEL, api_key=LLM_API_KEY, temperature=0,
+        extra_body={"thinking": {"type": "disabled"}},
+    )
     agent = create_agent(
         llm, tools=[run_hh_simulation], system_prompt=SYSTEM_PROMPT, checkpointer=InMemorySaver()
     )
