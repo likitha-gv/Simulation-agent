@@ -16,10 +16,10 @@ from langgraph.errors import GraphRecursionError
 from tools.hh_simulation import run_hh_simulation
 
 
-# Set by environment variables (the hosted model is chosen by `source .env`); defaults are local Ollama.
+# Set by environment variables (the hosted model is chosen `source ../.env`); defaults to local Ollama.
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1")
-LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")  # non-thinking; see root CLAUDE.md
-LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")  # secret: never print or log
+LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")  # non-thinking
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")  
 
 SYSTEM_PROMPT = """You help a researcher run Hodgkin-Huxley simulations. When they ask for one, call run_hh_simulation.
 After a simulation, report its observations as they are. Do not explain causes or add conclusions.
@@ -29,16 +29,8 @@ If asked why something happens, say you can run simulations but cannot explain c
 # Chat loop: one turn per user message; create_agent runs the model/tool loop inside each turn.
 def main():
     print(f"Model: {LLM_MODEL} at {LLM_BASE_URL}")
-    #Regarding OLLAMA:
-    # Context window: ChatOpenAI cannot set num_ctx (Ollama's /v1 endpoint ignores it), so for local
-    # Ollama it is set on the server: OLLAMA_CONTEXT_LENGTH=8192 (default 4096 on 16 GB).
-    #  ~700 tokens/sim round, ~500/tool result, so 8192 fits ~10 simulations. 
-    # One turn allowed to hold up to 6 rounds (recursion_limit below). 
-    # Ctx overflow silently drops the oldest messages,including the system prompt.
    
-    # Regarding hosted model - DeepSeek
-    # Thinking off: start at the cheapest setting and move up only when evals show a failure (see CHANGELOG).
-    # DeepSeek-specific; check that output tokens per call stay small, to confirm the host applied it.
+    # HOSTED model: DeepSeek Thinking off: start at the cheapest setting and move up only when evals show a failure (see CHANGELOG).
     llm = ChatOpenAI(
         base_url=LLM_BASE_URL, model=LLM_MODEL, api_key=LLM_API_KEY, temperature=0,
         extra_body={"thinking": {"type": "disabled"}},
