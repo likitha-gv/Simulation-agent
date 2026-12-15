@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 
-from tools.hh_simulation import run_hh_simulation
+from tools.runner import run_hh_simulation
 
 
 # Set by environment variables (the hosted model is chosen `source ../.env`); defaults to local Ollama.
@@ -22,8 +22,11 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")  # non-thinking
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")  
 
 SYSTEM_PROMPT = """You help a researcher run Hodgkin-Huxley simulations. When they ask for one, call run_hh_simulation.
-After a simulation, report its observations as they are. Do not explain causes or add conclusions.
-If asked why something happens, say you can run simulations but cannot explain causes yet."""
+After a simulation, answer the user's question using the observations: report the results that bear on it
+with their run IDs, and say which values you chose yourself (set_by_model) and what you assumed.
+Do not explain causes or add conclusions that you cannot directly determine from the experiment or results.
+Also clarify any metrics or definitions given in the final output that are ambiguous, such as what counts as a spike.
+"""
 
 
 # Chat loop: one turn per user message; create_agent runs the model/tool loop inside each turn.
