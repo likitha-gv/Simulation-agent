@@ -30,7 +30,7 @@ from sim.plot import plot
 from sim.schema import CurrentClamp, HHCell, VoltageClamp, UNITS, UnitError, to_canonical
 
 ROOT = Path(__file__).resolve().parent.parent  # hh-tool-sim/
-PAPER_DIR = ROOT / "papers"
+PAPER_DIR = ROOT / "paper_extractions"
 PAPERS = sorted(p.stem for p in PAPER_DIR.glob("*.json"))  # names the model may pass as `paper`
 PLOT_DIR = ROOT / "outputs"
 RUN_LOG = ROOT / "outputs" / "run_log.jsonl"  # one JSON record per run, appended
