@@ -14,6 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
 
 from tools.runner import run_hh_simulation
+from tools.settings import get_settings
 
 
 # Set by environment variables (the hosted model is chosen `source ../.env`); defaults to local Ollama.
@@ -22,6 +23,9 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:4b-instruct")  # non-thinking
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")  
 
 SYSTEM_PROMPT = """You help a researcher run Hodgkin-Huxley simulations. When they ask for one, call run_hh_simulation.
+When they ask what value a setting has (a default, or a paper's value), call get_settings; never answer a value from memory.
+Papers: if the user names a paper, pass it as `paper` in every run_hh_simulation entry, including comparison and variation runs. The paper supplies all its own values, so pass none of them unless that one is being changed. If no paper is named, pass no `paper`.
+Relative changes ("halve", "reduce by 30%"): the base is the value the run would otherwise use. Look it up with get_settings, passing the same paper (if one is named), and use its value_the_run_would_use. Do the arithmetic and pass only the changed value, listed in chosen_by_model, with the base and where it came from (the paper's name, or the default) in assumptions. If the user gave the base ("halve 36 mS/cm^2") or it is an earlier run's result ("10 times that current", "double the previous duration"), use that number and look nothing up. Still list the new value in chosen_by_model, and name the base and the run it came from in assumptions.
 After a simulation, answer the user's question using the observations: report the results that bear on it
 with their run IDs, and say which values you chose yourself (set_by_model) and what you assumed.
 Do not explain causes or add conclusions that you cannot directly determine from the experiment or results.
@@ -39,7 +43,7 @@ def main():
         extra_body={"thinking": {"type": "disabled"}},
     )
     agent = create_agent(
-        llm, tools=[run_hh_simulation], system_prompt=SYSTEM_PROMPT, checkpointer=InMemorySaver()
+        llm, tools=[run_hh_simulation, get_settings], system_prompt=SYSTEM_PROMPT, checkpointer=InMemorySaver()
     )
     thread_id = str(uuid.uuid4())  # one conversation per thread; the checkpointer holds its history
     while True:

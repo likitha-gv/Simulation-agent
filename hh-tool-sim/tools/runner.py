@@ -250,10 +250,11 @@ def run_hh_simulation(
     Infer mode from the request: a current to inject means iclamp; a voltage to hold or step to
     means vclamp.
 
-    Relative changes ("halve", "double", "reduce by 30%") are the one case where you ask.
-    Never use one you remember or assume. If the user gave the value to change from (e.g. "halve
-    36 mS/cm^2"), pass the resulting value with its unit. Otherwise do not call the tool and ask
-    the user.
+    Relative changes ("halve", "double", "reduce by 30%"): never use a value you remember. If the
+    user gave the value to change from (e.g. "halve 36 mS/cm^2"), pass the resulting value with
+    its unit. Otherwise call get_settings for that one value (source paper if a paper is named,
+    else default), do the arithmetic and pass the result with its unit. Then list it in
+    `chosen_by_model` and say in `assumptions` what it was changed from and where that value came from.
 
     If the user did not give a value and you chose it yourself (for example a list of voltages or
     amplitudes, or taking -65 mV as the resting potential), pass it and list its name in that entry's
