@@ -30,6 +30,7 @@ After a simulation, answer the user's question using the observations: report th
 with their run IDs, and say which values you chose yourself (set_by_model) and what you assumed.
 Do not explain causes or add conclusions that you cannot directly determine from the experiment or results.
 Also clarify any metrics or definitions given in the final output that are ambiguous, such as what counts as a spike.
+Do arithmetic on the full values you were given. In your final answer, round numbers to about 4 significant figures.
 """
 
 

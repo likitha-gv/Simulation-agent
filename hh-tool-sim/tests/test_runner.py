@@ -1,7 +1,7 @@
-"""tools/runner.py (prepare / run / run log / list tool) against the old tools/hh_simulation.py.
+"""tools/runner.py: prepare / run / run log / list tool. No model is called. Short simulations keep it fast.
 
-The old one-run tool is the reference: for the same inputs the new code must give the same cell,
-protocol, provenance and observations. No model is called. Short simulations keep it fast.
+(It used to compare against the old tools/hh_simulation.py, removed in commit 70e112b. Numbers are
+checked against the reference tutorial in test_equivalence.py and present() in test_analysis.py.)
 Run from hh-tool-sim/:  python -m pytest tests/test_runner.py
 """
 
@@ -11,7 +11,6 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pydantic import ValidationError
 
-import tools.hh_simulation as old
 import tools.runner as new
 from sim.analysis import present
 
@@ -22,7 +21,6 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(new, "RUN_LOG", tmp_path / "run_log.jsonl")
     monkeypatch.setattr(new, "_last_id", None)
     monkeypatch.setattr(new, "PLOT_DIR", tmp_path / "plots")
-    monkeypatch.setattr(old, "PLOT_DIR", tmp_path / "old_plots")
 
 
 def log_lines():
@@ -32,7 +30,7 @@ def log_lines():
 SHORT = {"t_n": "30 ms", "I_inj_delay": "5 ms", "I_inj_duration": "10 ms"}
 
 # (id, spec). Values stated the way the model passes them.
-SAME_AS_OLD = [
+SPECS = [
     ("iclamp defaults", {"mode": "iclamp", **SHORT}),
     ("unit conversion", {"mode": "iclamp", "I_inj_amplitude": "0.01 mA/cm^2", "I_inj_delay": "5 ms",
                          "I_inj_duration": "0.01 s", "t_n": "30 ms"}),
@@ -60,19 +58,16 @@ def new_result(spec):
     return p, record
 
 
-@pytest.mark.parametrize("name, spec", SAME_AS_OLD, ids=[c[0] for c in SAME_AS_OLD])
-def test_same_numbers_as_old_tool(name, spec):
-    reference = json.loads(old.run_hh_simulation.invoke(spec))
+@pytest.mark.parametrize("name, spec", SPECS, ids=[c[0] for c in SPECS])
+def test_valid_spec_runs_and_records_provenance(name, spec):
     p, record = new_result(spec)
-    got = {k: record[k] for k in ("mode", "as_passed", "converted", "set_by_user", "from_paper",
-                                  "computed", "defaulted", "cell", "protocol")}
-    got["observations"] = present(record["summary"], p.protocol)
-    assert got == reference
+    assert record["mode"] == spec["mode"]
+    assert {"as_passed", "converted", "set_by_user", "from_paper", "computed", "defaulted", "cell", "protocol"} <= record.keys()
+    assert present(record["summary"], p.protocol)  # sentences can be made from the stored summary
 
 
 @pytest.mark.parametrize("name, spec", BAD, ids=[c[0] for c in BAD])
-def test_errors_like_old_tool(name, spec):
-    assert old.run_hh_simulation.invoke(spec).startswith("Error")
+def test_bad_spec_is_rejected_and_nothing_runs(name, spec):
     with pytest.raises(new.PrepareError):
         new.prepare(spec)
     assert log_lines() == []  # nothing ran

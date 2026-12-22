@@ -180,7 +180,7 @@ def run(prepared: Prepared, thread_id: str | None = None, assumptions: str | Non
     integration fails; a failed run gets no run ID.
     """
     trace = simulate(prepared.cell, prepared.protocol)
-    summary = summarise(trace, prepared.protocol)
+    summary = summarise(trace, prepared.protocol, prepared.cell)
     record = _log({
         "thread_id": thread_id,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
